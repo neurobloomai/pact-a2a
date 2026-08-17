@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pact-a2a"
+version = "0.1.0"
+description = "Intent-fidelity layer for A2A 1.0 task handoffs via PACT-AX"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "NeuroBloom.ai", email = "hello@neurobloom.ai"}]
+requires-python = ">=3.9"
+dependencies = [
+    "pact-ax-client>=0.1.0",
+    "pact-protocol>=0.1.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.urls]
+Homepage = "https://github.com/neurobloomai/pact-a2a"
+Repository = "https://github.com/neurobloomai/pact-a2a"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["pact_a2a*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
