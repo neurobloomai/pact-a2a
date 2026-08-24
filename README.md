@@ -53,57 +53,101 @@ Declare the extension in your AgentCard:
 pip install pact-a2a
 ```
 
-Requires `pact-ax-client` and `pact-protocol` (both on PyPI).
+Core has **no runtime dependencies** — pure stdlib. For pact-ax-client integration:
+
+```bash
+pip install "pact-a2a[pact-ax]"
+```
 
 ---
 
 ## Quick start
 
 ```python
-from pact_a2a import OriginIntent, IntentChain, attach, extract, verify_chain
+from pact_a2a import FidelityError, OriginIntent, IntentChain, attach, extract, verify_chain
 
 # 1. Originating agent issues intent — once, immutable
+#    attach() raises FidelityError if an envelope already exists (reconstruction guard)
 intent = OriginIntent.create(
     text="Summarize the Q3 report",
     scope={"document": "q3-report.pdf", "output": "summary"},
     issuer="orchestrator-agent",
 )
-chain = IntentChain(origin_intent=intent)
-
-# 2. Attach to A2A task before handoff
 task = {"id": "task-001", "status": {"state": "WORKING"}, "metadata": {}}
-task = attach(task, chain)
+task = attach(task, IntentChain(origin_intent=intent))
 
-# 3. Each delegating hop declares its scope change
+# 2. Delegating hop: extract chain, declare scope change, attach to outbound task
 chain = extract(task).add_hop(
     from_agent="orchestrator-agent",
     to_agent="summarizer-agent",
     declared_changes={"output_format": "bullet_points"},
 )
-task = attach(task, chain)
+outbound = {"id": "task-002", "status": {"state": "WORKING"}, "metadata": {}}
+outbound = attach(outbound, chain)
 
-# 4. Receiving agent verifies — hash integrity + scope fidelity
-result = verify_chain(extract(task), claimed_scope=chain.effective_scope())
-assert result.ok  # ✓ chain intact, scope declared
+# 3. Receiving agent verifies — raises FidelityError by default if anything is wrong
+verify_chain(extract(outbound), claimed_scope=chain.effective_scope())  # ✓ or raises
+
+# inspect failures without raising:
+result = verify_chain(extract(outbound), claimed_scope=chain.effective_scope(), strict=False)
+if not result.ok:
+    print(result.failures)  # list of all failure strings
 ```
+
+---
+
+## API
+
+### `verify_chain(chain, *, claimed_scope=None, strict=True)`
+
+Verifies an `IntentChain` in four steps:
+
+1. `schema_version` — unrecognized versions fail immediately; future structure is unknowable
+2. `origin_intent.content_hash` — recomputed and compared; any field mutation fails
+3. Hop chain — each `hop_hash` is recomputed from `prev_hash + hop fields`; broken at the first bad link
+4. `claimed_scope` (optional) — must equal `chain.effective_scope()`; undeclared additions or value changes fail
+
+**`strict=True` (default):** raises `FidelityError` on the first failure group. Right for production — a silent fidelity failure is worse than a noisy one.
+
+**`strict=False`:** returns a `VerificationResult` for programmatic inspection.
+
+```python
+result = verify_chain(chain, strict=False)
+result.ok        # bool
+result.failures  # list of failure strings (empty when ok)
+result.reason    # first failure string, or None (backward-compatible shorthand)
+```
+
+### `attach(task, chain)` / `extract(task)`
+
+`attach` returns a shallow copy of `task` with the chain written into `task["metadata"]["pact_a2a"]`. Raises `FidelityError` if an envelope is already present — `origin_intent` is attached once at origin and never reconstructed.
+
+`extract` recovers the chain from `task["metadata"]["pact_a2a"]`. Raises `ValueError` if the key is absent (chain was stripped in transit — treat as fidelity failure).
+
+### `FidelityError`
+
+Raised by `verify_chain(strict=True)` and `attach()` (re-attachment attempt). Subclass of `Exception`. Import from `pact_a2a` directly.
 
 ---
 
 ## pact-ax-client integration
 
+```bash
+pip install "pact-a2a[pact-ax]"
+```
+
 ```python
 from pact_ax_client import Agent
-from pact_a2a import attach, extract, handoff_state, unwrap_task, verify_chain
+from pact_a2a import FidelityError, attach, extract, handoff_state, unwrap_task, verify_chain
 
 agent = Agent("orchestrator", base_url="http://localhost:8000")
 
 # Send: wrap the annotated A2A task as state_data
-result = agent.handoff("summarizer-agent", state_data=handoff_state(task))
+agent.handoff("summarizer-agent", state_data=handoff_state(task))
 
-# Receive: unwrap and verify before acting
+# Receive: unwrap and verify — raises FidelityError if chain is broken
 received_task = unwrap_task(received_state_data)
-chain = extract(received_task)
-assert verify_chain(chain).ok
+verify_chain(extract(received_task))
 ```
 
 ---
@@ -117,6 +161,7 @@ assert verify_chain(chain).ok
 | Hop `declared_changes` inflated | `hop_hash` recomputed — mismatch |
 | Rogue hop inserted mid-chain | Downstream `hop_hash` linkage breaks |
 | Undeclared scope used by agent | `claimed_scope ≠ effective_scope(chain)` |
+| Unknown `schema_version` | Rejected immediately — verifier can't reason about future structure |
 
 ---
 
@@ -124,8 +169,9 @@ assert verify_chain(chain).ok
 
 - **Model-agnostic** — no LLM calls, no inference dependency
 - **Deterministic** — same input always produces the same hash
+- **No runtime dependencies** — core is pure stdlib; pact-ax-client is an optional extra
 - **No forks** — wraps A2A via `Task.metadata`, does not modify the spec
-- **No duplicated primitives** — transport and trust via `pact-ax-client`; PACT envelope semantics via `pact-protocol`
+- **Loud by default** — `verify_chain` raises `FidelityError` unless you opt into `strict=False`
 
 ---
 
