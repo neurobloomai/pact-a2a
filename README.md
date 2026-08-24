@@ -136,6 +136,37 @@ pip install -e ".[dev]"
 pytest -v
 ```
 
+
+---
+
+## Positioning
+
+A2A 1.0 makes agents *able* to hand off; `pact-a2a` makes the handoff *worth trusting*. It is the safety pin between the two layers — holds both together, pierces neither.
+
+The layering is complementary, not rivalrous:
+
+| Layer | Question it answers | Time horizon |
+|-------|--------------------|--------------|
+| A2A 1.0 | Can these agents discover each other and hand off? | Interop |
+| Signed Agent Cards | Is the counterparty authentic? | A moment |
+| pact-a2a / PACT-AX | Did intent travel intact — and is the counterparty still worth routing to? | Duration |
+
+A chain can be fully authorized at every hop and still fail fidelity verification here. That is not an edge case — it is the entire point of the partition.
+
+## What is guaranteed — and what is not
+
+`verify_chain` proves the **record** is intact: origin unmutated, every scope change declared, no hops inserted, reordered, or dropped. It does **not** prove an agent's *behavior* matched its declared delta — a hop can declare honestly and act otherwise. Behavioral attestation is the seam where PACT-AX trust scoring and runtime verification attach (planned, v0.2). Read the guarantee precisely: tampering fails loudly; lying about the future is a different layer's problem.
+
+## Why the core is cheap to run
+
+Verification is pure hashing — no LLM calls, no inference, no metered tokens. In a world where every agent hop burns compute, the fidelity layer riding alongside costs pennies. Intelligence is metered; integrity shouldn't be.
+
+## Roadmap
+
+- **v0.1** — intent envelope, hash-chained scope deltas, loud verification *(current)*
+- **v0.2** — exportable intent receipts (signed, auditor-portable attestation of the full chain), PACT-AX trust decay integration
+- **Later** — conformance cases against A2A 1.0 reference implementations
+
 ---
 
 ## License
