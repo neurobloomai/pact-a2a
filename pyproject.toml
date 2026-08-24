@@ -13,11 +13,12 @@ requires-python = ">=3.9"
 dependencies = []
 
 [project.optional-dependencies]
+receipts = ["cryptography>=2.6"]
 pact-ax = [
     "pact-ax-client>=0.1.0",
     "pact-protocol>=0.1.2",
 ]
-dev = ["pytest>=7.0"]
+dev = ["pytest>=7.0", "cryptography>=2.6"]
 
 [project.urls]
 Homepage = "https://github.com/neurobloomai/pact-a2a"
