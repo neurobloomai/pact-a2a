@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from .primitives import IntentChain
+from .verify import FidelityError
 
 PACT_A2A_KEY = "pact_a2a"
 
@@ -29,10 +30,21 @@ def attach(task: Dict[str, Any], chain: IntentChain) -> Dict[str, Any]:
     Attach an IntentChain to an A2A task's metadata block.
 
     Returns a shallow copy of task — does not mutate the input.
-    Idempotent: re-attaching a chain overwrites the previous one.
+
+    Raises
+    ------
+    FidelityError
+        If the task already carries a pact_a2a envelope. origin_intent is
+        issued once at origin and never reconstructed — re-attachment is
+        reconstruction wearing a different costume.
     """
     task = dict(task)
     task["metadata"] = dict(task.get("metadata") or {})
+    if PACT_A2A_KEY in task["metadata"]:
+        raise FidelityError(
+            f"Task '{task.get('id', '?')}' already carries a pact_a2a envelope — "
+            "origin_intent is attached once at origin and never reconstructed."
+        )
     task["metadata"][PACT_A2A_KEY] = chain.to_dict()
     return task
 

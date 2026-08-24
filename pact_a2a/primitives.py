@@ -64,13 +64,16 @@ class OriginIntent:
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "OriginIntent":
-        return cls(
-            text=d["text"],
-            scope=d["scope"],
-            issuer=d["issuer"],
-            issued_at=d["issued_at"],
-            content_hash=d["content_hash"],
-        )
+        try:
+            return cls(
+                text=d["text"],
+                scope=d["scope"],
+                issuer=d["issuer"],
+                issued_at=d["issued_at"],
+                content_hash=d["content_hash"],
+            )
+        except KeyError as exc:
+            raise ValueError(f"OriginIntent.from_dict: missing required field {exc}") from exc
 
 
 @dataclass
@@ -122,13 +125,16 @@ class ScopeDelta:
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "ScopeDelta":
-        return cls(
-            hop=d["hop"],
-            from_agent=d["from_agent"],
-            to_agent=d["to_agent"],
-            declared_changes=d["declared_changes"],
-            hop_hash=d["hop_hash"],
-        )
+        try:
+            return cls(
+                hop=d["hop"],
+                from_agent=d["from_agent"],
+                to_agent=d["to_agent"],
+                declared_changes=d["declared_changes"],
+                hop_hash=d["hop_hash"],
+            )
+        except KeyError as exc:
+            raise ValueError(f"ScopeDelta.from_dict: missing required field {exc}") from exc
 
 
 @dataclass
@@ -185,8 +191,11 @@ class IntentChain:
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "IntentChain":
-        return cls(
-            origin_intent=OriginIntent.from_dict(d["origin_intent"]),
-            scope_deltas=[ScopeDelta.from_dict(s) for s in d.get("scope_deltas", [])],
-            schema_version=d.get("schema_version", "pact-a2a/1.0"),
-        )
+        try:
+            return cls(
+                origin_intent=OriginIntent.from_dict(d["origin_intent"]),
+                scope_deltas=[ScopeDelta.from_dict(s) for s in d.get("scope_deltas", [])],
+                schema_version=d.get("schema_version", "pact-a2a/1.0"),
+            )
+        except KeyError as exc:
+            raise ValueError(f"IntentChain.from_dict: missing required field {exc}") from exc

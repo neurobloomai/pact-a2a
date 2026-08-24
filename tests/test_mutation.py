@@ -10,7 +10,8 @@ call verify_chain, which is the fidelity layer. The test demonstrates that
 fidelity failure is independent of and not rescued by authorization success.
 """
 
-from pact_a2a import IntentChain, OriginIntent, attach, extract, verify_chain
+import pytest
+from pact_a2a import FidelityError, IntentChain, OriginIntent, attach, extract, verify_chain
 
 
 # ── undeclared scope expansion (the core guarantee) ──────────────────────────
@@ -36,7 +37,7 @@ def test_undeclared_scope_addition_fails():
     undeclared = dict(chain.effective_scope())
     undeclared["also_email_results"] = True  # ← not declared
 
-    result = verify_chain(chain, claimed_scope=undeclared)
+    result = verify_chain(chain, claimed_scope=undeclared, strict=False)
 
     assert not result.ok
     assert "undeclared" in result.reason
@@ -54,7 +55,7 @@ def test_undeclared_scope_value_change_fails():
     # Executor inflates the amount without any declared delta
     claimed = {"amount": 9999, "currency": "USD"}
 
-    result = verify_chain(chain, claimed_scope=claimed)
+    result = verify_chain(chain, claimed_scope=claimed, strict=False)
     assert not result.ok
     assert "undeclared" in result.reason
 
@@ -72,7 +73,7 @@ def test_tampered_origin_text_fails():
     d["origin_intent"]["text"] = "Delete all documents"  # ← tampered
 
     tampered = IntentChain.from_dict(d)
-    result = verify_chain(tampered)
+    result = verify_chain(tampered, strict=False)
 
     assert not result.ok
     assert "content_hash" in result.reason
@@ -91,7 +92,7 @@ def test_tampered_origin_scope_fails():
     d["origin_intent"]["scope"]["amount"] = 1_000_000  # ← tampered
 
     tampered = IntentChain.from_dict(d)
-    result = verify_chain(tampered)
+    result = verify_chain(tampered, strict=False)
 
     assert not result.ok
     assert "content_hash" in result.reason
@@ -106,7 +107,7 @@ def test_tampered_content_hash_itself_fails():
     d["origin_intent"]["content_hash"] = "sha256:" + "de" * 32
 
     tampered = IntentChain.from_dict(d)
-    result = verify_chain(tampered)
+    result = verify_chain(tampered, strict=False)
 
     assert not result.ok
     assert "content_hash" in result.reason
@@ -128,7 +129,7 @@ def test_tampered_hop_declared_changes_fails():
     # hop_hash is NOT recomputed
 
     tampered = IntentChain.from_dict(d)
-    result = verify_chain(tampered)
+    result = verify_chain(tampered, strict=False)
 
     assert not result.ok
     assert "hop 1" in result.reason
@@ -147,7 +148,7 @@ def test_tampered_hop_to_agent_fails():
     d["scope_deltas"][0]["to_agent"] = "attacker-agent"  # ← tampered
 
     tampered = IntentChain.from_dict(d)
-    result = verify_chain(tampered)
+    result = verify_chain(tampered, strict=False)
 
     assert not result.ok
     assert "hop 1" in result.reason
@@ -180,9 +181,8 @@ def test_inserted_rogue_hop_fails():
     d["scope_deltas"][2]["hop"] = 3  # renumbered but hash not recomputed
 
     tampered = IntentChain.from_dict(d)
-    result = verify_chain(tampered)
-
-    assert not result.ok
+    with pytest.raises(FidelityError):
+        verify_chain(tampered)
 
 
 def test_dropped_hop_breaks_downstream_hashes():
@@ -200,16 +200,39 @@ def test_dropped_hop_breaks_downstream_hashes():
     d["scope_deltas"][1]["hop"] = 2     # renumber but don't recompute
 
     tampered = IntentChain.from_dict(d)
-    result = verify_chain(tampered)
+    with pytest.raises(FidelityError):
+        verify_chain(tampered)
 
+
+# ── strict mode ──────────────────────────────────────────────────────────────
+
+def test_strict_raises_fidelity_error():
+    """strict=True (default) raises FidelityError instead of returning falsy result."""
+    intent = OriginIntent.create(text="Do X", scope={}, issuer="a")
+    chain = IntentChain(origin_intent=intent)
+    d = chain.to_dict()
+    d["origin_intent"]["text"] = "Do something else"
+    tampered = IntentChain.from_dict(d)
+    with pytest.raises(FidelityError, match="content_hash"):
+        verify_chain(tampered)
+
+
+def test_unknown_schema_version_fails():
+    """A chain with an unrecognized schema_version is rejected — verifier can't reason about its structure."""
+    intent = OriginIntent.create(text="x", scope={}, issuer="a")
+    chain = IntentChain(origin_intent=intent)
+    d = chain.to_dict()
+    d["schema_version"] = "pact-a2a/99.0"
+    future = IntentChain.from_dict(d)
+    result = verify_chain(future, strict=False)
     assert not result.ok
+    assert "schema_version" in result.reason
 
 
 # ── missing pact_a2a block ────────────────────────────────────────────────────
 
 def test_extract_from_task_without_block_raises():
     """extract() on a task with no pact_a2a block raises ValueError — not silently passes."""
-    import pytest
     task = {"id": "bare-task", "metadata": {}}
     with pytest.raises(ValueError, match="pact_a2a"):
         extract(task)

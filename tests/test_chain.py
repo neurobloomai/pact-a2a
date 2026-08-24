@@ -5,7 +5,8 @@ Prove: an intact chain verifies at every topology (zero hops, one hop, N hops,
 roundtrip through A2A task dict, pact-ax-client state_data wrapping).
 """
 
-from pact_a2a import IntentChain, OriginIntent, attach, extract, handoff_state, unwrap_task, verify_chain
+import pytest
+from pact_a2a import FidelityError, IntentChain, OriginIntent, attach, extract, handoff_state, unwrap_task, verify_chain
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -97,14 +98,14 @@ def test_attach_does_not_mutate_original_task():
     assert "pact_a2a" not in task.get("metadata", {})
 
 
-def test_attach_is_idempotent():
+def test_reattachment_raises():
+    """origin_intent is attached once at origin — re-attachment is reconstruction."""
     intent = OriginIntent.create(text="x", scope={}, issuer="a")
     chain = IntentChain(origin_intent=intent)
     task = _simple_task()
     task = attach(task, chain)
-    task = attach(task, chain)          # second attach — same chain
-    result = verify_chain(extract(task))
-    assert result.ok, result.reason
+    with pytest.raises(FidelityError, match="never reconstructed"):
+        attach(task, chain)
 
 
 # ── pact-ax-client state_data wrapping ───────────────────────────────────────

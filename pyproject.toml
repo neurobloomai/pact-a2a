@@ -10,12 +10,13 @@ readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "NeuroBloom.ai", email = "hello@neurobloom.ai"}]
 requires-python = ">=3.9"
-dependencies = [
+dependencies = []
+
+[project.optional-dependencies]
+pact-ax = [
     "pact-ax-client>=0.1.0",
     "pact-protocol>=0.1.2",
 ]
-
-[project.optional-dependencies]
 dev = ["pytest>=7.0"]
 
 [project.urls]
