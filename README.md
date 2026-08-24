@@ -50,13 +50,9 @@ Declare the extension in your AgentCard:
 ## Installation
 
 ```bash
-pip install pact-a2a
-```
-
-Core has **no runtime dependencies** — pure stdlib. For pact-ax-client integration:
-
-```bash
-pip install "pact-a2a[pact-ax]"
+pip install pact-a2a                    # core — no runtime dependencies
+pip install "pact-a2a[receipts]"        # + Ed25519 receipt signing/verification
+pip install "pact-a2a[pact-ax]"         # + pact-ax-client integration
 ```
 
 ---
@@ -130,6 +126,104 @@ Raised by `verify_chain(strict=True)` and `attach()` (re-attachment attempt). Su
 
 ---
 
+## Receipts
+
+An `IntentReceipt` is a signed, self-contained proof of a chain that can be verified
+independently — by an auditor, a compliance system, or any downstream consumer — with
+only the issuer's public key. No access to the original task, no PACT-AX server, no
+private key required.
+
+```bash
+pip install "pact-a2a[receipts]"
+```
+
+```python
+from pact_a2a.keys import generate_keypair, key_fingerprint
+from pact_a2a.receipts import issue_receipt, verify_receipt
+
+private_key, public_key = generate_keypair()
+
+# Issue: sign the verified chain
+verify_chain(chain)  # verify first — issue_receipt does not call this itself
+receipt = issue_receipt(
+    chain,
+    private_key,
+    issuer_key_id=key_fingerprint(public_key),
+)
+
+# Verify: auditor only needs the public key — raises FidelityError if anything is wrong
+verify_receipt(receipt, public_key)
+
+# Inspect failures without raising:
+result = verify_receipt(receipt, public_key, strict=False)
+if not result.ok:
+    print(result.failures)
+```
+
+### With PACT-AX trust scores
+
+When a `trust_client` is provided, `issue_receipt` queries PACT-AX for the trust score
+of each hop's agent at receipt-generation time and embeds a `TrustSnapshot` per hop.
+Trust scores are part of the signed payload — inflating or deflating a recorded score
+after signing breaks the signature.
+
+```python
+from pact_ax_client import Agent
+agent = Agent("issuer", base_url="http://localhost:8000")
+
+receipt = issue_receipt(chain, private_key, trust_client=agent.trust)
+# receipt.trust_snapshot — list of TrustSnapshot(hop, agent_id, score, snapshotted_at)
+```
+
+Trust client is optional. If PACT-AX is unreachable for a given hop, the score falls
+back to 0.5 (neutral) rather than failing issuance.
+
+### Transport
+
+Receipts serialize to plain dicts — store in a database, write to JSON, send over HTTP:
+
+```python
+import json
+
+blob = json.dumps(receipt.to_dict())
+restored = IntentReceipt.from_dict(json.loads(blob))
+verify_receipt(restored, public_key)  # still verifies after roundtrip
+```
+
+### Receipt structure
+
+```
+IntentReceipt
+  ├── schema_version         "pact-a2a-receipt/1.0"
+  ├── chain                  full IntentChain (origin_intent + scope_deltas)
+  ├── trust_snapshot[]       per-hop PACT-AX score at issuance time (empty without trust_client)
+  │     ├── hop              matches the corresponding ScopeDelta
+  │     ├── agent_id         to_agent of that hop
+  │     ├── score            0.0–1.0
+  │     └── snapshotted_at   ISO 8601
+  ├── issued_at              ISO 8601
+  ├── issuer_key_id          fingerprint of the signing key (use keys.key_fingerprint())
+  └── signature              hex Ed25519 sig over canonical(chain + trust_snapshot + issued_at)
+```
+
+### Key helpers — `pact_a2a.keys`
+
+```python
+from pact_a2a.keys import (
+    generate_keypair,        # () → (Ed25519PrivateKey, Ed25519PublicKey)
+    private_key_to_hex,      # serialize to 64-char hex string
+    private_key_from_hex,    # load from hex
+    public_key_to_hex,       # serialize to 64-char hex string
+    public_key_from_hex,     # load from hex
+    key_fingerprint,         # SHA-256 of raw public key bytes → 64-char hex
+)
+```
+
+`key_fingerprint` is the canonical value to pass as `issuer_key_id`. Auditors use it to
+look up the corresponding public key in a key registry.
+
+---
+
 ## pact-ax-client integration
 
 ```bash
@@ -154,6 +248,8 @@ verify_chain(extract(received_task))
 
 ## Verification guarantees
 
+**Chain (`verify_chain`)**
+
 | Attack | How it's caught |
 |--------|-----------------|
 | `origin_intent.text` rewritten | `content_hash` recomputed — mismatch |
@@ -162,6 +258,15 @@ verify_chain(extract(received_task))
 | Rogue hop inserted mid-chain | Downstream `hop_hash` linkage breaks |
 | Undeclared scope used by agent | `claimed_scope ≠ effective_scope(chain)` |
 | Unknown `schema_version` | Rejected immediately — verifier can't reason about future structure |
+
+**Receipt (`verify_receipt`)**
+
+| Attack | How it's caught |
+|--------|-----------------|
+| Any chain mutation post-signing | Ed25519 sig over canonical chain — mismatch |
+| Trust score inflated/deflated post-signing | Score is part of the signed payload — sig breaks |
+| Receipt issued by wrong key | Ed25519 verification fails with the correct public key |
+| Chain and receipt disagree | `verify_chain` runs independently on the embedded chain |
 
 ---
 
@@ -201,7 +306,11 @@ A chain can be fully authorized at every hop and still fail fidelity verificatio
 
 ## What is guaranteed — and what is not
 
-`verify_chain` proves the **record** is intact: origin unmutated, every scope change declared, no hops inserted, reordered, or dropped. It does **not** prove an agent's *behavior* matched its declared delta — a hop can declare honestly and act otherwise. Behavioral attestation is the seam where PACT-AX trust scoring and runtime verification attach (planned, v0.2). Read the guarantee precisely: tampering fails loudly; lying about the future is a different layer's problem.
+`verify_chain` proves the **record** is intact: origin unmutated, every scope change declared, no hops inserted, reordered, or dropped. `verify_receipt` proves the record was **signed by the issuer's key** and that no field — including embedded trust scores — was altered after signing.
+
+What neither proves: that an agent's *behavior* matched its declared delta. A hop can declare honestly and act otherwise. The hash chain and the receipt catch tampering with the record; they cannot catch an agent that records accurately and then does something different. That gap is where PACT-AX trust decay and runtime behavioral attestation attach — trust scores in the receipt are a snapshot of confidence at issuance time, not a guarantee of what the agent did.
+
+Read the guarantee precisely: tampering fails loudly; lying about the future is a different layer's problem.
 
 ## Why the core is cheap to run
 
@@ -209,8 +318,8 @@ Verification is pure hashing — no LLM calls, no inference, no metered tokens. 
 
 ## Roadmap
 
-- **v0.1** — intent envelope, hash-chained scope deltas, loud verification *(current)*
-- **v0.2** — exportable intent receipts (signed, auditor-portable attestation of the full chain), PACT-AX trust decay integration
+- **v0.1** — intent envelope, hash-chained scope deltas, loud verification
+- **v0.2** — Ed25519-signed intent receipts, PACT-AX trust snapshot per hop *(current)*
 - **Later** — conformance cases against A2A 1.0 reference implementations
 
 ---
