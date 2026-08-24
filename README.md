@@ -283,9 +283,20 @@ verify_chain(extract(received_task))
 ## Running tests
 
 ```bash
+# Core test suite (Python ≥ 3.9, no a2a-sdk needed)
 pip install -e ".[dev]"
 pytest -v
+
+# A2A 1.0 conformance suite (requires Python ≥ 3.10 and a2a-sdk)
+uv venv .venv-a2a --python 3.11
+uv pip install "a2a-sdk[all]" --python .venv-a2a/bin/python
+uv pip install pytest --python .venv-a2a/bin/python
+.venv-a2a/bin/python -m pytest tests/test_conformance_a2a.py -v
 ```
+
+The conformance suite tests that chains and receipts survive A2A 1.0 Protobuf Struct
+serialization with hashes intact — covering int→float coercion, mixed types, and
+tamper detection across real SDK transport.
 
 
 ---
@@ -319,8 +330,8 @@ Verification is pure hashing — no LLM calls, no inference, no metered tokens. 
 ## Roadmap
 
 - **v0.1** — intent envelope, hash-chained scope deltas, loud verification
-- **v0.2** — Ed25519-signed intent receipts, PACT-AX trust snapshot per hop *(current)*
-- **Later** — conformance cases against A2A 1.0 reference implementations
+- **v0.2** — Ed25519-signed intent receipts, PACT-AX trust snapshot per hop
+- **v0.2.1** — A2A 1.0 conformance: Protobuf Struct int→float coercion fix, conformance test suite *(current)*
 
 ---
 

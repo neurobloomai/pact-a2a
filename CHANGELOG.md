@@ -1,6 +1,26 @@
 # Changelog
 
-## v0.2.0 — 2026-08-24 (current)
+## v0.2.1 — 2026-08-24 (current)
+
+**A2A 1.0 conformance fix: Protobuf Struct int→float coercion**
+
+`google.protobuf.Struct` (the type A2A 1.0 uses for `Task.metadata`) stores every JSON
+number as `float64`. A Python `int` `100` survives A2A transport as `100.0`, which changed
+the canonical JSON string and broke every hash downstream — `verify_chain` would return
+`ok=False` on a legitimate unmodified chain received over A2A.
+
+- **`_normalize_numbers(obj)`** added to `primitives.py`: recursively converts
+  whole-number floats (`x.is_integer() and abs(x) < 2**53`) back to `int` before
+  hashing. `sort_keys=True` in `json.dumps` already handles key-order changes.
+- **`_canonical_hash`** updated to call `_normalize_numbers` before serialization.
+- **`_payload_bytes`** in `receipts.py` updated the same way — Ed25519 receipt signatures
+  now survive Protobuf Struct round-trips.
+- **`tests/test_conformance_a2a.py`** added: 8 conformance tests against `a2a-sdk ≥ 1.0`,
+  covering int coercion, mixed types, edge cases, tamper detection post-transport, and
+  receipt signing/verification across A2A transport. Skipped automatically if `a2a-sdk`
+  not installed. Run with `.venv-a2a/bin/python -m pytest tests/test_conformance_a2a.py -v`.
+
+## v0.2.0 — 2026-08-24
 
 Intent receipts: signed, auditor-portable attestation of a full chain. An auditor
 needs only the issuer's public key — no access to the original task, the PACT-AX

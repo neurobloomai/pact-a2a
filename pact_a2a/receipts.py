@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from .primitives import IntentChain
+from .primitives import IntentChain, _normalize_numbers
 from .verify import FidelityError, VerificationResult, verify_chain
 
 RECEIPT_SCHEMA_VERSION = "pact-a2a-receipt/1.0"
@@ -119,7 +119,7 @@ def _payload_bytes(
         "issued_at": issued_at,
     }
     return json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        _normalize_numbers(payload), sort_keys=True, separators=(",", ":"), ensure_ascii=True
     ).encode()
 
 

@@ -17,9 +17,29 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 
+def _normalize_numbers(obj: Any) -> Any:
+    """Recursively normalize whole-number floats to ints.
+
+    Protobuf Struct (used by A2A 1.0 for Task.metadata) stores every JSON number
+    as float64. A Python int 100 survives the round-trip as 100.0, which changes
+    the canonical JSON string and breaks every hash downstream. Normalizing before
+    hashing makes chains stable across A2A transport without changing semantics —
+    JSON has no integer type at the spec level, so 100 and 100.0 are the same value.
+    """
+    if isinstance(obj, dict):
+        return {k: _normalize_numbers(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_normalize_numbers(v) for v in obj]
+    if isinstance(obj, float) and obj.is_integer() and abs(obj) < 2 ** 53:
+        return int(obj)
+    return obj
+
+
 def _canonical_hash(data: Dict[str, Any]) -> str:
     """SHA-256 of a canonically serialised dict (sorted keys, no whitespace)."""
-    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    canonical = json.dumps(
+        _normalize_numbers(data), sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    )
     return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
 
 
